@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Map</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=MedievalSharp&family=UnifrakturMaguntia&family=Uncial+Antiqua&family=Pirata+One&family=Cinzel&family=IM+Fell+English&family=Caveat&family=Dancing+Script&family=Indie+Flower&family=Shadows+Into+Light&display=swap">
 <style>
 *{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{background:#cfd8d3;font:16px/1.5 system-ui,sans-serif;overflow:hidden;color:#17211d}
@@ -31,6 +32,15 @@ textarea{width:100%;height:100%;border:0;outline:0;resize:none;background:none;c
 #full{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:12px}
 a{color:#0a7f5a;cursor:pointer;text-decoration:underline}
 .dark .card{background:#1b2420;color:#e8efeb}.dark a{color:#6fe0b6}.dark img.bw{filter:invert(1)}
+.pt.sym,.pt.pic{width:36px;height:36px;margin:-18px;border:0;box-shadow:none;display:flex;align-items:center;justify-content:center}
+.pt.sym{font-size:28px;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000}
+.pt img{max-width:100%;max-height:100%;filter:drop-shadow(0 1px 3px #000a)}
+.pt.sym span,.pt.pic span{top:34px}.pt span{font-size:16px}
+.dlg{z-index:8;display:flex;align-items:center;justify-content:center;padding:16px}
+form{display:flex;flex-direction:column;gap:12px;padding:20px;width:320px;max-height:100%;overflow:auto}
+input,select{width:100%;font:inherit;padding:9px;border-radius:10px;border:0;background:#fff;color:#17211d;-webkit-user-select:text;user-select:text}
+form button{padding:8px 14px;border-radius:10px;background:#fff2}
+form div{display:flex;justify-content:flex-end;gap:8px}
 [hidden]{display:none!important}
 </style></head><body>
 <div id="v"><img id="map" alt=""><div id="pts"></div></div>

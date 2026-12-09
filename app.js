@@ -4,8 +4,13 @@ const CLIENT_ID = '';
 const $ = id => document.getElementById(id);
 const v = $('v'), map = $('map'), layer = $('pts'), o = $('o'), z = $('z');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const COLORS = ['#e5484d', '#3b82f6', '#f5a524', '#30a46c', '#8e4ec6'];
-let S = { map: '', bw: false, dark: false, types: [{ name: 'Place', color: COLORS[0] }], points: [], updated: 0, synced: 0 };
+const FONTS = ['MedievalSharp', 'UnifrakturMaguntia', 'Uncial Antiqua', 'Pirata One', 'Cinzel', 'IM Fell English', 'Caveat', 'Dancing Script', 'Indie Flower', 'Shadows Into Light', 'Arial', 'Georgia', 'Times New Roman', 'Verdana', 'Courier New'];
+const loaded = new Set();
+const loadFonts = () => (S.fonts || []).forEach(f => {
+  if (loaded.has(f.src)) return; loaded.add(f.src);
+  new FontFace(f.name, `url(${f.src})`).load().then(x => document.fonts.add(x)).catch(() => alert(`Could not load the font “${f.name}”.`));
+});
+let S = { map: '', bw: false, dark: false, types: [], fonts: [], points: [], updated: 0, synced: 0 };
 let cam = { x: 0, y: 0, s: 1 }, open = null, db, token = '', timer, busy = false;
 
 /* storage */
@@ -24,12 +29,15 @@ function render() {
   document.body.classList.toggle('dark', S.dark);
   if (map.getAttribute('src') !== S.map) { map.src = S.map; map.hidden = !S.map; }
   map.className = S.bw ? 'bw' : '';
-  layer.textContent = '';
+  layer.textContent = ''; loadFonts();
   for (const p of S.points) {
     const d = document.createElement('div'), n = document.createElement('span');
     d.className = 'pt'; d.dataset.id = p.id;
-    d.style.background = (S.types.find(t => t.name === p.type) || S.types[0]).color;
-    n.textContent = p.name; d.append(n); layer.append(d);
+    const t = S.types.find(t => t.name === p.type);
+    if (t?.src) { const im = new Image(); im.src = t.src; im.draggable = false; d.classList.add('pic'); d.append(im); }
+    else if (t?.symbol) { d.classList.add('sym'); d.append(t.symbol); }
+    else d.style.background = t?.color || '#e5484d';
+    n.textContent = p.name; if (p.font) n.style.fontFamily = `"${p.font}"`; d.append(n); layer.append(d);
   }
   place();
 }
@@ -54,17 +62,19 @@ function zoom(f, x, y) {
 
 /* menus */
 function closeMenus(level = 0) { document.querySelectorAll('.menu').forEach(m => m.dataset.l >= level && m.remove()); }
-function menu(x, y, list, level = 0) {
+function menu(x, y, list, level = 0, leftX) {
   closeMenus(level);
   const m = document.createElement('div'); m.className = 'menu glass'; m.dataset.l = level;
-  for (const [label, fn, sub] of list) {
+  for (const [label, fn, sub, alt] of list) {
     const b = document.createElement('button'); b.textContent = label + (sub ? '  ›' : '');
-    const openSub = () => { const r = b.getBoundingClientRect(); menu(r.right + 4, r.top, sub, level + 1); };
+    const openSub = () => { const r = b.getBoundingClientRect(); menu(r.right + 4, r.top, sub, level + 1, r.left - 4); };
     b.onpointerenter = e => { if (e.pointerType === 'mouse') sub ? openSub() : closeMenus(level + 1); };
-    b.onclick = () => { if (sub) return openSub(); closeMenus(); fn(); };
+    if (alt) context(b, alt, 1000);
+    b.onclick = () => { if (b.held) return; if (sub) return openSub(); closeMenus(); fn(); };
     m.append(b);
   }
   document.body.append(m);
+  if (leftX !== undefined && x + m.offsetWidth > innerWidth - 8) x = leftX - m.offsetWidth;
   m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px';
   m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px';
 }
@@ -74,18 +84,13 @@ const bwItem = t => [t.bw ? 'Unmark black/white' : 'Mark as black/white', () => 
 
 function mapMenu(x, y) {
   const at = { x: (x - cam.x) / cam.s, y: (y - cam.y) / cam.s };
-  const add = type => () => {
-    const name = prompt('Point name (add a #tag to link to it)');
-    if (name === null) return;
-    S.points.push({ id: uid(), ...at, name, type, items: [] }); save();
-  };
-  const newType = () => {
-    const name = prompt('Name of the point type'); if (!name) return;
-    const color = prompt('Colour (name or #hex)', COLORS[S.types.length % COLORS.length]); if (!color) return;
-    S.types.push({ name, color }); save(); add(name)();
-  };
+  const add = type => () => pointForm({ name: '' }, (name, font) => { S.points.push({ id: uid(), ...at, name, font, type, items: [] }); save(); });
+  const newType = () => typeForm(t => { S.types.push(t); save(); add(t.name)(); });
+  const remove = t => (mx, my) => menu(mx, my, [['Delete point type', () => {
+    if (confirm(`Delete “${t.name}”? Points using it stay, shown as a plain dot.`)) { S.types.splice(S.types.indexOf(t), 1); save(); }
+  }]], 2);
   menu(x, y, [
-    ...(S.map ? [['Add new point', null, [...S.types.map(t => [t.name, add(t.name)]), ['Add point type', newType]]], bwItem(S)] : []),
+    ...(S.map ? [['Add new point', null, [...S.types.map(t => [t.name, add(t.name), null, remove(t)]), ['Add point type', newType]]], bwItem(S)] : []),
     themeItem()
   ]);
 }
@@ -98,22 +103,71 @@ const addItems = p => [
 ];
 function pointMenu(x, y, p) {
   menu(x, y, [...addItems(p),
-    ['Rename point', () => { const n = prompt('Point name', p.name); if (n !== null) { p.name = n; save(); } }],
+    ['Edit point', () => pointForm(p, (name, font) => { Object.assign(p, { name, font }); save(); })],
     ['Delete point', () => { if (confirm('Delete this point and its notes and images?')) { S.points.splice(S.points.indexOf(p), 1); save(); } }],
     themeItem()]);
 }
 
 /* right-click on PC, press and hold on touch */
-function context(el, fn) {
+function context(el, fn, delay = 500) {
   let t, start;
   el.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); if (e.pointerType !== 'touch' && !matchMedia('(pointer:coarse)').matches) fn(e.clientX, e.clientY); };
   el.addEventListener('pointerdown', e => {
     el.held = false; if (e.pointerType === 'mouse') return;
     e.stopPropagation(); start = e;
-    t = setTimeout(() => { el.held = true; fn(e.clientX, e.clientY); }, 500);
+    t = setTimeout(() => { el.held = true; fn(e.clientX, e.clientY); }, delay);
   });
   el.addEventListener('pointermove', e => { if (start && Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 8) clearTimeout(t); });
   for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, () => clearTimeout(t));
+}
+
+/* forms */
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function dialog(title, fields, done) {
+  const wrap = el('div', { className: 'ov dlg' });
+  const form = el('form', { className: 'glass' }, el('b', {}, title), ...fields,
+    el('div', {}, el('button', { type: 'button', textContent: 'Cancel', onclick: () => wrap.remove() }), el('button', { textContent: 'Save' })));
+  form.onsubmit = e => { e.preventDefault(); if (done() !== false) wrap.remove(); };
+  wrap.append(form); document.body.append(wrap); form.querySelector('input').focus();
+}
+function pointForm(p, done) {
+  const name = el('input', { value: p.name, placeholder: 'Point name (#tags link to it)' });
+  const font = el('select');
+  const fill = chosen => {
+    font.textContent = '';
+    for (const f of ['', ...FONTS, ...(S.fonts || []).map(f => f.name)])
+      font.append(new Option(f || 'Default font', f));
+    font.value = chosen; font.onchange();
+  };
+  font.onchange = () => name.style.fontFamily = font.value ? `"${font.value}"` : '';
+  fill(p.font || '');
+  const more = el('button', { type: 'button', textContent: 'Import font', onclick: () => pick('.ttf,.otf,.woff,.woff2', async f => {
+    const n = f.name.replace(/\.\w+$/, '').replace(/["\\]/g, '');
+    S.fonts = [...(S.fonts || []).filter(x => x.name !== n), { name: n, src: await read(f) }];
+    save(); fill(n);
+  }) });
+  dialog(p.id ? 'Edit point' : 'New point', [name, el('label', {}, 'Font', font), more], () => done(name.value, font.value));
+}
+function typeForm(done) {
+  let src = '';
+  const name = el('input', { placeholder: 'Point type name', required: true });
+  const kind = el('select', {}, new Option('Text symbol', 'text'), new Option('Image', 'img'));
+  const symbol = el('input', { placeholder: 'Symbol, e.g. ⚔ ★ 🏰', maxLength: 4 });
+  const choose = el('button', { type: 'button', textContent: 'Choose image', hidden: true, onclick: () => pick('image/*', async f => {
+    const im = new Image(); im.src = await read(f); await im.decode();
+    const k = Math.min(1, 128 / Math.max(im.width, im.height));
+    const c = el('canvas', { width: Math.round(im.width * k) || 128, height: Math.round(im.height * k) || 128 });
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    src = c.toDataURL(); choose.textContent = 'Image chosen (change)';
+  }) });
+  kind.onchange = () => { symbol.hidden = kind.value === 'img'; choose.hidden = !symbol.hidden; };
+  dialog('New point type', [name, el('label', {}, 'Appearance', kind), symbol, choose], () => {
+    const t = { name: name.value.trim() };
+    if (kind.value === 'img') t.src = src; else t.symbol = symbol.value.trim();
+    if (!t.name || !(t.src || t.symbol)) { alert('Add a name and a symbol or image.'); return false; }
+    if (S.types.some(x => x.name === t.name)) { alert('A point type with that name already exists.'); return false; }
+    setTimeout(() => done(t));
+  });
 }
 
 /* gallery and large view */
@@ -169,6 +223,7 @@ function view(i, edit) {
 function redraw() { if (o.hidden) return; const { p, i } = open; const big = !z.hidden; gallery(p); if (big) view(i); }
 function closeTop() {
   closeMenus();
+  const d = document.querySelector('.dlg'); if (d) return d.remove();
   if (!z.hidden) { z.hidden = true; gallery(open.p); } else o.hidden = true;
 }
 z.onclick = e => { if (e.target === z) closeTop(); };
@@ -254,7 +309,7 @@ function pick(accept, fn) {
   i.onchange = () => i.files[0] && fn(i.files[0]); i.click();
 }
 const read = f => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
-const valid = d => d && Array.isArray(d.points) && Array.isArray(d.types) && d.types.length;
+const valid = d => d && Array.isArray(d.points) && Array.isArray(d.types);
 $('file').onclick = () => menu(12, $('file').getBoundingClientRect().bottom + 6, [
   ['Open map', () => pick('image/*', async f => {
     S.map = await read(f); S.bw = false;
@@ -317,5 +372,7 @@ addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
 const req = indexedDB.open('mapapp');
 req.onupgradeneeded = () => req.result.createObjectStore('s');
-req.onsuccess = async () => { db = req.result; S = await store('readonly', s => s.get('state')) || S; render(); };
+req.onsuccess = async () => { db = req.result; S = await store('readonly', s => s.get('state')) || S;
+  S.types = S.types.filter(t => !(t.name === 'Place' && t.color && !S.points.some(p => p.type === 'Place')));
+  render(); };
 navigator.serviceWorker?.register('sw.js');
